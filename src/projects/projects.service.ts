@@ -15,7 +15,7 @@ export class ProjectsService {
     const filter = { published: true, ...(featuredOnly ? { featured: true } : {}) };
     const projects = await this.projectModel
       .find(filter)
-      .sort({ featured: -1, createdAt: -1 })
+      .sort({ featured: -1, order: 1, createdAt: -1 })
       .exec();
 
     return projects.map((project) => this.toResponse(project));
@@ -40,11 +40,35 @@ export class ProjectsService {
       slug: project.slug,
       summary: project.summary,
       description: project.description ?? '',
-      technologies: project.technologies,
+      category: project.category,
+      role: project.role,
+      client: project.client,
+      year: project.year,
+      duration: project.duration,
+      status: project.status ?? 'completed',
+      coverImage: project.coverImage,
+      gallery: project.gallery ?? [],
+      technologies: project.technologies ?? [],
+      stack: project.stack ?? {
+        frontend: [],
+        backend: [],
+        database: [],
+        infrastructure: [],
+        tools: [],
+      },
+      libraries: project.libraries ?? [],
+      features: project.features ?? [],
+      highlights: project.highlights ?? [],
+      challenges: project.challenges ?? [],
+      outcomes: project.outcomes ?? [],
+      metrics: project.metrics ?? [],
+      githubUrl: project.githubUrl ?? project.repositoryUrl,
       repositoryUrl: project.repositoryUrl,
       liveUrl: project.liveUrl,
+      caseStudyUrl: project.caseStudyUrl,
       featured: project.featured,
       published: project.published,
+      order: project.order ?? 0,
       createdAt: project.createdAt?.toISOString(),
       updatedAt: project.updatedAt?.toISOString(),
     };
