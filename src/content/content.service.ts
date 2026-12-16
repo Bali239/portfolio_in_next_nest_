@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
-import { Types } from 'mongoose';
+import { isValidObjectId, Types } from 'mongoose';
 import { z } from 'zod';
 import { ActivityService } from '../activity/activity.service.js';
 
@@ -15,6 +15,15 @@ export class ContentService {
 
   private collection(type: string) { if (!CONTENT_TYPES.includes(type as ContentType)) throw new BadRequestException('Unsupported content type'); return this.connection.collection(type); }
 
+  private contentData(input: unknown) {
+    const data = contentSchema.parse(input) as Record<string, unknown>;
+    delete data._id;
+    delete data.id;
+    delete data.createdAt;
+    delete data.updatedAt;
+    return data;
+  }
+
   async list(type: string, query: { search?: string; page?: number; limit?: number; published?: string }) {
     const collection = this.collection(type); const page = Math.max(1, Number(query.page) || 1); const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const filter: Record<string, unknown> = {};
@@ -26,11 +35,11 @@ export class ContentService {
 
   async publicList(type: string) { const collection = this.collection(type); const filter = type === 'profile' || type === 'settings' ? {} : { $or: [{ published: true }, { visible: true }, { enabled: true }] }; const items = await collection.find(filter).sort({ order: 1, createdAt: -1 }).toArray(); return items.map((item) => ({ ...item, id: item._id.toString(), _id: undefined })); }
 
-  async get(type: string, id: string) { const item = await this.collection(type).findOne({ _id: new Types.ObjectId(id) }); if (!item) throw new NotFoundException('Content was not found'); return { ...item, id: item._id.toString(), _id: undefined }; }
+  async get(type: string, id: string) { if (!isValidObjectId(id)) throw new NotFoundException('Content was not found'); const item = await this.collection(type).findOne({ _id: new Types.ObjectId(id) }); if (!item) throw new NotFoundException('Content was not found'); return { ...item, id: item._id.toString(), _id: undefined }; }
 
-  async create(type: string, input: unknown, administratorId: string) { const data = contentSchema.parse(input); const now = new Date(); const result = await this.collection(type).insertOne({ ...data, createdAt: now, updatedAt: now }); await this.activity.record('created', type, administratorId, result.insertedId.toString()); return this.get(type, result.insertedId.toString()); }
+  async create(type: string, input: unknown, administratorId: string) { const data = this.contentData(input); const now = new Date(); const result = await this.collection(type).insertOne({ ...data, createdAt: now, updatedAt: now }); await this.activity.record('created', type, administratorId, result.insertedId.toString()); return this.get(type, result.insertedId.toString()); }
 
-  async update(type: string, id: string, input: unknown, administratorId: string) { const data = contentSchema.parse(input); const result = await this.collection(type).findOneAndUpdate({ _id: new Types.ObjectId(id) }, { $set: { ...data, updatedAt: new Date() } }, { returnDocument: 'after' }); if (!result) throw new NotFoundException('Content was not found'); await this.activity.record('updated', type, administratorId, id); return this.get(type, id); }
+  async update(type: string, id: string, input: unknown, administratorId: string) { if (!isValidObjectId(id)) throw new NotFoundException('Content was not found'); const data = this.contentData(input); const result = await this.collection(type).updateOne({ _id: new Types.ObjectId(id) }, { $set: { ...data, updatedAt: new Date() } }); if (!result.matchedCount) throw new NotFoundException('Content was not found'); await this.activity.record('updated', type, administratorId, id); return this.get(type, id); }
 
-  async remove(type: string, id: string, administratorId: string) { const result = await this.collection(type).deleteOne({ _id: new Types.ObjectId(id) }); if (!result.deletedCount) throw new NotFoundException('Content was not found'); await this.activity.record('deleted', type, administratorId, id); return { deleted: true }; }
+  async remove(type: string, id: string, administratorId: string) { if (!isValidObjectId(id)) throw new NotFoundException('Content was not found'); const result = await this.collection(type).deleteOne({ _id: new Types.ObjectId(id) }); if (!result.deletedCount) throw new NotFoundException('Content was not found'); await this.activity.record('deleted', type, administratorId, id); return { deleted: true }; }
 }
