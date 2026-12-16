@@ -1,10 +1,13 @@
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
+import { AdminAuthGuard } from '../auth/auth.guard.js';
+import { ActivityService } from '../activity/activity.service.js';
 import { projectInputSchema, projectSlugSchema, type ProjectInput } from './project.schemas.js';
 import { ProjectsService } from './projects.service.js';
 
 @Controller('api/projects')
 export class ProjectsController {
-  constructor(private readonly projectsService: ProjectsService) {}
+  constructor(private readonly projectsService: ProjectsService, private readonly activity: ActivityService) {}
 
   @Get()
   findAll() {
@@ -12,38 +15,37 @@ export class ProjectsController {
   }
 
   @Get('admin/all')
-  findAllForAdmin(@Headers('x-admin-token') token: string) {
-    this.authorize(token);
+  @UseGuards(AdminAuthGuard)
+  findAllForAdmin() {
     return this.projectsService.findAllForAdmin();
   }
 
   @Post('admin')
-  create(@Headers('x-admin-token') token: string, @Body({ schema: projectInputSchema }) project: ProjectInput) {
-    this.authorize(token);
-    return this.projectsService.create(project);
+  @UseGuards(AdminAuthGuard)
+  async create(@Req() request: Request & { user?: { _id: { toString(): string } } }, @Body({ schema: projectInputSchema }) project: ProjectInput) {
+    const created = await this.projectsService.create(project);
+    await this.activity.record('created', 'project', request.user!._id.toString(), created.id);
+    return created;
   }
 
   @Patch('admin/:id')
-  update(@Headers('x-admin-token') token: string, @Param('id') id: string, @Body({ schema: projectInputSchema }) project: ProjectInput) {
-    this.authorize(token);
-    return this.projectsService.update(id, project);
+  @UseGuards(AdminAuthGuard)
+  async update(@Req() request: Request & { user?: { _id: { toString(): string } } }, @Param('id') id: string, @Body({ schema: projectInputSchema }) project: ProjectInput) {
+    const updated = await this.projectsService.update(id, project);
+    await this.activity.record('updated', 'project', request.user!._id.toString(), updated.id);
+    return updated;
   }
 
   @Delete('admin/:id')
-  delete(@Headers('x-admin-token') token: string, @Param('id') id: string) {
-    this.authorize(token);
-    return this.projectsService.delete(id);
+  @UseGuards(AdminAuthGuard)
+  async delete(@Req() request: Request & { user?: { _id: { toString(): string } } }, @Param('id') id: string) {
+    const result = await this.projectsService.delete(id);
+    await this.activity.record('deleted', 'project', request.user!._id.toString(), id);
+    return result;
   }
 
   @Get(':slug')
   findOne(@Param('slug', { schema: projectSlugSchema }) slug: string) {
     return this.projectsService.findBySlug(slug);
-  }
-
-  private authorize(token?: string) {
-    const configuredToken = process.env.ADMIN_API_TOKEN;
-    if (!configuredToken || !token || token !== configuredToken) {
-      throw new UnauthorizedException('A valid admin token is required');
-    }
   }
 }

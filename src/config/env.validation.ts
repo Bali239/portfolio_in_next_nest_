@@ -8,6 +8,13 @@ export const envSchema = z.object({
     .min(1)
     .default('mongodb://127.0.0.1:27017/portfolio'),
   FRONTEND_URL: z.string().default('http://localhost:3000'),
+  GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+  GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
+  GOOGLE_CALLBACK_URL: z.string().url().optional(),
+  ADMIN_EMAIL: z.string().email().optional(),
+  JWT_ACCESS_SECRET: z.string().min(32).optional(),
+  JWT_REFRESH_SECRET: z.string().min(32).optional(),
+  COOKIE_DOMAIN: z.string().optional(),
   ADMIN_API_TOKEN: z.string().min(24).optional(),
   OBSERVE_APP_KEY: z.string().optional(),
   OBSERVE_APP_SECRET: z.string().optional(),
