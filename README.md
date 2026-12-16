@@ -124,3 +124,8 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+# Temporary portfolio project manager
+
+Set `ADMIN_API_TOKEN` in the API environment to a private random value of at least 24 characters, then open `/admin/projects` in the client and enter that token. The admin API supports listing, creating, editing, and deleting projects. Keep the token out of source control and remove the admin page after project setup is complete.
+
+Project cover and gallery images are stored as image URLs in MongoDB. Use a public HTTPS image URL or a path served by the client (for example `/images/project-dashboard.png`). Cover images are displayed in a 16:9 desktop preview.

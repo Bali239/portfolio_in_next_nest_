@@ -3,6 +3,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Project, ProjectDocument } from './project.schema.js';
 import { ProjectResponse } from './project.response.js';
+import { type ProjectInput } from './project.schemas.js';
+import { isValidObjectId } from 'mongoose';
 
 @Injectable()
 export class ProjectsService {
@@ -19,6 +21,30 @@ export class ProjectsService {
       .exec();
 
     return projects.map((project) => this.toResponse(project));
+  }
+
+  async findAllForAdmin(): Promise<ProjectResponse[]> {
+    const projects = await this.projectModel.find().sort({ order: 1, createdAt: -1 }).exec();
+    return projects.map((project) => this.toResponse(project));
+  }
+
+  async create(input: ProjectInput): Promise<ProjectResponse> {
+    const project = await this.projectModel.create(input);
+    return this.toResponse(project);
+  }
+
+  async update(id: string, input: ProjectInput): Promise<ProjectResponse> {
+    if (!isValidObjectId(id)) throw new NotFoundException('Project was not found');
+    const project = await this.projectModel.findByIdAndUpdate(id, input, { new: true, runValidators: true }).exec();
+    if (!project) throw new NotFoundException('Project was not found');
+    return this.toResponse(project);
+  }
+
+  async delete(id: string): Promise<{ deleted: true }> {
+    if (!isValidObjectId(id)) throw new NotFoundException('Project was not found');
+    const result = await this.projectModel.findByIdAndDelete(id).exec();
+    if (!result) throw new NotFoundException('Project was not found');
+    return { deleted: true };
   }
 
   async findBySlug(slug: string): Promise<ProjectResponse> {
