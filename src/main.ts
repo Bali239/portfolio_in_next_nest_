@@ -5,9 +5,6 @@ import helmet from 'helmet';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import cookieParser from 'cookie-parser';
-import express from 'express';
-import { join } from 'node:path';
-import { mkdirSync } from 'node:fs';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -16,8 +13,6 @@ async function bootstrap() {
 
   app.use(helmet());
   app.use(cookieParser());
-  mkdirSync(join(process.cwd(), 'uploads'), { recursive: true });
-  app.use('/uploads', express.static(join(process.cwd(), 'uploads')));
   app.enableCors({
     origin: (process.env.FRONTEND_URL ?? 'http://localhost:3000')
       .split(',')

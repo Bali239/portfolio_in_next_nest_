@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { UploadsController } from './uploads.controller.js';
+import { CloudinaryService } from './cloudinary.service.js';
 
-@Module({ imports: [AuthModule], controllers: [UploadsController] })
+@Module({ imports: [AuthModule], controllers: [UploadsController], providers: [CloudinaryService] })
 export class UploadsModule {}
