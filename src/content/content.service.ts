@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
-import { Connection, Types } from 'mongoose';
+import type { Connection } from 'mongoose';
+import { Types } from 'mongoose';
 import { z } from 'zod';
 import { ActivityService } from '../activity/activity.service.js';
 

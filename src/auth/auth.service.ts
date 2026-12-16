@@ -1,12 +1,18 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { setDefaultResultOrder } from 'node:dns';
+import type { Model } from 'mongoose';
 import { Session, SessionDocument } from './session.schema.js';
 import { User, UserDocument } from './user.schema.js';
 import type { GoogleProfile } from './auth.types.js';
+
+// Some local networks advertise an unreachable IPv4 route while IPv6 works.
+// Prefer IPv6 first for Google's OAuth endpoints; Node will still fall back
+// to IPv4 when IPv6 is unavailable.
+setDefaultResultOrder('ipv6first');
 
 interface TokenPayload { sub: string; role: 'admin'; sessionId: string; type: 'access' | 'refresh'; }
 
@@ -30,7 +36,21 @@ export class AuthService {
     return { clientId, clientSecret, callbackUrl, adminEmail };
   }
 
-  createState() { return randomBytes(32).toString('hex'); }
+  createState() {
+    const payload = Buffer.from(JSON.stringify({ nonce: randomBytes(24).toString('base64url'), exp: Date.now() + 10 * 60 * 1000 })).toString('base64url');
+    return `${payload}.${this.signState(payload)}`;
+  }
+
+  isValidState(state: string) {
+    const [payload, signature] = state.split('.');
+    if (!payload || !signature || !this.safeCompare(signature, this.signState(payload))) return false;
+    try {
+      const value = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { exp?: number; nonce?: string };
+      return typeof value.exp === 'number' && value.exp > Date.now() && typeof value.nonce === 'string';
+    } catch {
+      return false;
+    }
+  }
 
   getGoogleAuthorizationUrl(state: string) {
     const { clientId, callbackUrl } = this.googleConfig;
@@ -40,11 +60,21 @@ export class AuthService {
 
   async exchangeGoogleCode(code: string): Promise<GoogleProfile> {
     const { clientId, clientSecret, callbackUrl } = this.googleConfig;
-    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: callbackUrl, grant_type: 'authorization_code' }) });
+    let tokenResponse: Response;
+    try {
+      tokenResponse = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code, client_id: clientId, client_secret: clientSecret, redirect_uri: callbackUrl, grant_type: 'authorization_code' }), signal: AbortSignal.timeout(10_000) });
+    } catch {
+      throw new ServiceUnavailableException('Google authentication is temporarily unavailable. Check the server network connection and try again.');
+    }
     if (!tokenResponse.ok) throw new UnauthorizedException('Google authentication failed');
     const tokens = await tokenResponse.json() as { access_token?: string };
     if (!tokens.access_token) throw new UnauthorizedException('Google authentication failed');
-    const profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: `Bearer ${tokens.access_token}` } });
+    let profileResponse: Response;
+    try {
+      profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', { headers: { Authorization: `Bearer ${tokens.access_token}` }, signal: AbortSignal.timeout(10_000) });
+    } catch {
+      throw new ServiceUnavailableException('Google authentication is temporarily unavailable. Check the server network connection and try again.');
+    }
     if (!profileResponse.ok) throw new UnauthorizedException('Google authentication failed');
     const profile = await profileResponse.json() as GoogleProfile;
     const { adminEmail } = this.googleConfig;
@@ -90,4 +120,5 @@ export class AuthService {
   private secret(name: string) { const value = this.config.get<string>(name); if (!value || value.length < 32) throw new Error(`${name} must be configured with at least 32 characters`); return value; }
   private hash(value: string) { return createHash('sha256').update(value).digest('hex'); }
   private safeCompare(a: string, b: string) { const left = Buffer.from(a); const right = Buffer.from(b); return left.length === right.length && timingSafeEqual(left, right); }
+  private signState(value: string) { return createHmac('sha256', this.secret('JWT_ACCESS_SECRET')).update(value).digest('base64url'); }
 }

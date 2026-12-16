@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import type { Model } from 'mongoose';
 import { Project, ProjectDocument } from './project.schema.js';
 import { ProjectResponse } from './project.response.js';
 import { type ProjectInput } from './project.schemas.js';

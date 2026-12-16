@@ -7,7 +7,7 @@ export class AdminAuthGuard implements CanActivate {
   constructor(private readonly auth: AuthService) {}
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<Request & { user?: unknown }>();
-    const token = request.cookies?.portfolio_access ?? request.headers.authorization?.replace(/^Bearer\s+/i, '');
+    const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!token) throw new UnauthorizedException('Authentication required');
     request.user = await this.auth.validateAccessToken(token);
     return true;

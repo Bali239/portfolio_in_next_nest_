@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import type { HydratedDocument } from 'mongoose';
+import { Types } from 'mongoose';
 
 @Schema({ timestamps: true, collection: 'sessions' })
 export class Session {
@@ -9,7 +10,7 @@ export class Session {
   @Prop({ required: true, unique: true, index: true })
   refreshTokenHash: string;
 
-  @Prop({ required: true, index: true })
+  @Prop({ required: true })
   expiresAt: Date;
 
   @Prop({ default: null })

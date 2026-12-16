@@ -1,43 +1,52 @@
-import { Controller, Get, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Controller, Get, Logger, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
 import { AdminAuthGuard } from './auth.guard.js';
 
-const stateCookie = 'portfolio_oauth_state';
-const accessCookie = 'portfolio_access';
-const refreshCookie = 'portfolio_refresh';
-
 @Controller('api/auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(private readonly auth: AuthService) {}
 
   @Get('google')
-  google(@Res() response: Response) { const state = this.auth.createState(); response.cookie(stateCookie, state, this.cookieOptions(10 * 60 * 1000)); return response.redirect(this.auth.getGoogleAuthorizationUrl(state)); }
+  google(@Res() response: Response) { return response.redirect(this.auth.getGoogleAuthorizationUrl(this.auth.createState())); }
 
   @Get('google/callback')
   async callback(@Req() request: Request, @Res() response: Response) {
     const queryState = typeof request.query.state === 'string' ? request.query.state : '';
-    const savedState = request.cookies?.[stateCookie];
-    if (!savedState || savedState !== queryState) throw new UnauthorizedException('Invalid OAuth state');
+    if (!queryState || !this.auth.isValidState(queryState)) throw new UnauthorizedException('Invalid OAuth state');
     const code = typeof request.query.code === 'string' ? request.query.code : '';
     if (!code) throw new UnauthorizedException('Google authorization was cancelled');
-    const profile = await this.auth.exchangeGoogleCode(code);
-    const session = await this.auth.provisionAndCreateSession(profile, { userAgent: request.get('user-agent'), ipAddress: request.ip });
-    this.setSessionCookies(response, session.access, session.refresh);
-    response.clearCookie(stateCookie, this.cookieOptions());
-    return response.redirect(`${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/admin`);
+    try {
+      const profile = await this.auth.exchangeGoogleCode(code);
+      const session = await this.auth.provisionAndCreateSession(profile, { userAgent: request.get('user-agent'), ipAddress: request.ip });
+      const frontend = process.env.FRONTEND_URL ?? 'http://localhost:3000';
+      const fragment = new URLSearchParams({ access_token: session.access, refresh_token: session.refresh }).toString();
+      return response.redirect(`${frontend}/admin#${fragment}`);
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        this.logger.warn(`Google login rejected: ${error.message}`);
+        return response.redirect(`${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/admin/login?error=unauthorized`);
+      }
+      this.logger.error('Google login failed after callback validation', error instanceof Error ? error.stack : String(error));
+      return response.redirect(`${process.env.FRONTEND_URL ?? 'http://localhost:3000'}/admin/login?error=unavailable`);
+    }
   }
 
   @Get('me')
   @UseGuards(AdminAuthGuard)
   me(@Req() request: Request & { user?: unknown }) { return request.user; }
 
-  @Get('refresh')
-  async refresh(@Req() request: Request, @Res() response: Response) { const session = await this.auth.rotateRefreshToken(request.cookies?.[refreshCookie], { userAgent: request.get('user-agent'), ipAddress: request.ip }); this.setSessionCookies(response, session.access, session.refresh); return response.json(session.user); }
+  @Post('refresh')
+  async refresh(@Req() request: Request) { const session = await this.auth.rotateRefreshToken(this.bearerToken(request), { userAgent: request.get('user-agent'), ipAddress: request.ip }); return { user: session.user, access: session.access, refresh: session.refresh }; }
 
-  @Get('logout')
-  async logout(@Req() request: Request, @Res() response: Response) { await this.auth.revoke(request.cookies?.[refreshCookie]); response.clearCookie(accessCookie, this.cookieOptions()); response.clearCookie(refreshCookie, this.cookieOptions()); return response.status(204).send(); }
+  @Post('logout')
+  async logout(@Req() request: Request, @Res() response: Response) { await this.auth.revoke(this.bearerToken(request)); return response.status(204).send(); }
 
-  private setSessionCookies(response: Response, access: string, refresh: string) { response.cookie(accessCookie, access, this.cookieOptions(15 * 60 * 1000)); response.cookie(refreshCookie, refresh, this.cookieOptions(30 * 24 * 60 * 60 * 1000)); }
-  private cookieOptions(maxAge = 0) { return { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax' as const, maxAge, domain: process.env.COOKIE_DOMAIN || undefined, path: '/' }; }
+  private bearerToken(request: Request) {
+    const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+    if (!token) throw new UnauthorizedException('Bearer refresh token required');
+    return token;
+  }
 }

@@ -4,7 +4,6 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule, ObserveInstrument } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
-import cookieParser from 'cookie-parser';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -12,12 +11,11 @@ async function bootstrap() {
   });
 
   app.use(helmet());
-  app.use(cookieParser());
   app.enableCors({
     origin: (process.env.FRONTEND_URL ?? 'http://localhost:3000')
       .split(',')
       .map((origin) => origin.trim()),
-    credentials: true,
+    credentials: false,
   });
   app.useGlobalPipes(new StandardSchemaValidationPipe());
   app.useGlobalFilters(new HttpExceptionFilter());

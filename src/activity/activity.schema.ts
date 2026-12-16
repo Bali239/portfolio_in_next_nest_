@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument, Types } from 'mongoose';
+import type { HydratedDocument } from 'mongoose';
+import { Types } from 'mongoose';
 
 @Schema({ timestamps: true, collection: 'activity_logs' })
 export class ActivityLog {
