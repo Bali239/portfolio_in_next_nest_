@@ -1,14 +1,5 @@
 import { z } from 'zod';
 
-export const projectSlugSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(100)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-
-export type ProjectSlug = z.infer<typeof projectSlugSchema>;
-
 const imageSchema = z.object({
   url: z.string().trim().url(),
   alt: z.string().trim().min(1).max(160),
@@ -19,7 +10,6 @@ const stringList = z.array(z.string().trim().min(1).max(120)).default([]);
 
 export const projectInputSchema = z.object({
   name: z.string().trim().min(1).max(160),
-  slug: projectSlugSchema,
   summary: z.string().trim().min(1).max(500),
   description: z.string().trim().max(5000).default(''),
   category: z.string().trim().max(80).optional(),

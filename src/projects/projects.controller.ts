@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } fro
 import type { Request } from 'express';
 import { AdminAuthGuard } from '../auth/auth.guard.js';
 import { ActivityService } from '../activity/activity.service.js';
-import { projectInputSchema, projectSlugSchema, type ProjectInput } from './project.schemas.js';
+import { projectInputSchema, type ProjectInput } from './project.schemas.js';
 import { ProjectsService } from './projects.service.js';
 
 @Controller('api/projects')
@@ -44,8 +44,8 @@ export class ProjectsController {
     return result;
   }
 
-  @Get(':slug')
-  findOne(@Param('slug', { schema: projectSlugSchema }) slug: string) {
-    return this.projectsService.findBySlug(slug);
+  @Get(':id')
+  findOne(@Param('id') id: string) {
+    return this.projectsService.findById(id);
   }
 }

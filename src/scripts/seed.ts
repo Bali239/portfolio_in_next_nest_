@@ -4,7 +4,6 @@ import { ProjectSchema } from '../projects/project.schema.js';
 const projects = [
   {
     name: 'Portfolio Platform',
-    slug: 'portfolio-platform',
     summary:
       'A full-stack portfolio experience built with Next.js, NestJS, TypeScript, and MongoDB.',
     description:
@@ -38,7 +37,6 @@ const projects = [
   },
   {
     name: 'Portfolio REST API',
-    slug: 'portfolio-rest-api',
     summary:
       'A modular API for managing and presenting portfolio projects with health checks and OpenAPI docs.',
     description:
@@ -56,7 +54,7 @@ const projects = [
       tools: ['TypeScript', 'Swagger'],
     },
     libraries: ['Mongoose', 'Zod'],
-    features: ['Project listing', 'Slug-based project details', 'Health checks'],
+    features: ['Project listing', 'ID-based project details', 'Health checks'],
     highlights: ['Thin controllers', 'Validated request parameters'],
     outcomes: ['A maintainable API boundary for the portfolio frontend'],
     order: 2,
@@ -66,7 +64,6 @@ const projects = [
   },
   {
     name: 'Developer Workspace',
-    slug: 'developer-workspace',
     summary:
       'A focused development workspace for building and evolving a full-stack portfolio over time.',
     description:
@@ -107,7 +104,7 @@ async function seed() {
 
   for (const project of projects) {
     await Project.updateOne(
-      { slug: project.slug },
+      { name: project.name },
       { $set: project },
       { upsert: true },
     );

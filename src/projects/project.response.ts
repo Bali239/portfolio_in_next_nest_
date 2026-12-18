@@ -1,7 +1,6 @@
 export interface ProjectResponse {
   id: string;
   name: string;
-  slug: string;
   summary: string;
   description: string;
   category?: string;

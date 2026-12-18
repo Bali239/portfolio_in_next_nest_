@@ -47,14 +47,10 @@ export class ProjectsService {
     return { deleted: true };
   }
 
-  async findBySlug(slug: string): Promise<ProjectResponse> {
-    const project = await this.projectModel
-      .findOne({ slug, published: true })
-      .exec();
-
-    if (!project) {
-      throw new NotFoundException(`Published project "${slug}" was not found`);
-    }
+  async findById(id: string): Promise<ProjectResponse> {
+    if (!isValidObjectId(id)) throw new NotFoundException('Published project was not found');
+    const project = await this.projectModel.findOne({ _id: id, published: true }).exec();
+    if (!project) throw new NotFoundException('Published project was not found');
 
     return this.toResponse(project);
   }
@@ -63,7 +59,6 @@ export class ProjectsService {
     return {
       id: project._id.toString(),
       name: project.name,
-      slug: project.slug,
       summary: project.summary,
       description: project.description ?? '',
       category: project.category,

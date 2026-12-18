@@ -45,9 +45,6 @@ export class Project {
   @Prop({ required: true, trim: true })
   name: string;
 
-  @Prop({ required: true, trim: true, lowercase: true, unique: true, index: true })
-  slug: string;
-
   @Prop({ required: true, trim: true, maxlength: 500 })
   summary: string;
 
