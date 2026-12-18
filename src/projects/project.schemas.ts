@@ -38,9 +38,6 @@ export const projectInputSchema = z.object({
   repositoryUrl: z.string().url().optional().or(z.literal('')),
   liveUrl: z.string().url().optional().or(z.literal('')),
   caseStudyUrl: z.string().url().optional().or(z.literal('')),
-  order: z.number().int().default(0),
-  featured: z.boolean().default(false),
-  published: z.boolean().default(true),
 });
 
 export type ProjectInput = z.infer<typeof projectInputSchema>;

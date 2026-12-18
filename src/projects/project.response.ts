@@ -40,9 +40,6 @@ export interface ProjectResponse {
   repositoryUrl?: string;
   liveUrl?: string;
   caseStudyUrl?: string;
-  featured: boolean;
-  published: boolean;
-  order: number;
   createdAt?: string;
   updatedAt?: string;
 }

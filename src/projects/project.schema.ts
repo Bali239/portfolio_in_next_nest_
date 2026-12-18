@@ -120,15 +120,6 @@ export class Project {
   @Prop({ trim: true, match: /^https?:\/\//i })
   caseStudyUrl?: string;
 
-  @Prop({ default: 0, index: true })
-  order: number;
-
-  @Prop({ default: false, index: true })
-  featured: boolean;
-
-  @Prop({ default: true, index: true })
-  published: boolean;
-
   createdAt?: Date;
   updatedAt?: Date;
 }

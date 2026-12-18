@@ -24,6 +24,28 @@ export class ContentService {
     return data;
   }
 
+  async syncProjectSkills(projectId: string, projectName: string, groups: { technologies: string[]; libraries: string[]; tools: string[] }) {
+    const collection = this.collection('skills');
+    const entries = [
+      ...groups.technologies.map((name) => ({ name, category: 'Technology' })),
+      ...groups.libraries.map((name) => ({ name, category: 'Library' })),
+      ...groups.tools.map((name) => ({ name, category: 'Tool' })),
+    ].map((entry) => ({ ...entry, name: entry.name.trim(), nameKey: entry.name.trim().toLowerCase() })).filter((entry) => entry.name);
+    const unique = [...new Map(entries.map((entry) => [entry.nameKey, entry])).values()];
+    const desiredKeys = unique.map((entry) => entry.nameKey);
+    await collection.deleteMany({ source: 'project', sourceProjectId: projectId, nameKey: { $nin: desiredKeys } });
+    const now = new Date();
+    await Promise.all(unique.map((entry) => collection.updateOne(
+      { source: 'project', sourceProjectId: projectId, nameKey: entry.nameKey },
+      { $set: { ...entry, source: 'project', sourceProjectId: projectId, sourceProjectName: projectName, visible: true, updatedAt: now }, $setOnInsert: { createdAt: now } },
+      { upsert: true },
+    )));
+  }
+
+  async removeProjectSkills(projectId: string) {
+    await this.collection('skills').deleteMany({ source: 'project', sourceProjectId: projectId });
+  }
+
   async list(type: string, query: { search?: string; page?: number; limit?: number; published?: string }) {
     const collection = this.collection(type); const page = Math.max(1, Number(query.page) || 1); const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const filter: Record<string, unknown> = {};

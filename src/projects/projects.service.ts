@@ -5,31 +5,30 @@ import { Project, ProjectDocument } from './project.schema.js';
 import { ProjectResponse } from './project.response.js';
 import { type ProjectInput } from './project.schemas.js';
 import { isValidObjectId } from 'mongoose';
+import { ContentService } from '../content/content.service.js';
 
 @Injectable()
 export class ProjectsService {
   constructor(
     @InjectModel(Project.name)
     private readonly projectModel: Model<ProjectDocument>,
+    private readonly content: ContentService,
   ) {}
 
-  async findAll(featuredOnly = false): Promise<ProjectResponse[]> {
-    const filter = { published: true, ...(featuredOnly ? { featured: true } : {}) };
-    const projects = await this.projectModel
-      .find(filter)
-      .sort({ featured: -1, order: 1, createdAt: -1 })
-      .exec();
+  async findAll(): Promise<ProjectResponse[]> {
+    const projects = await this.projectModel.find().sort({ createdAt: -1, _id: -1 }).exec();
 
     return projects.map((project) => this.toResponse(project));
   }
 
   async findAllForAdmin(): Promise<ProjectResponse[]> {
-    const projects = await this.projectModel.find().sort({ order: 1, createdAt: -1 }).exec();
+    const projects = await this.projectModel.find().sort({ createdAt: -1, _id: -1 }).exec();
     return projects.map((project) => this.toResponse(project));
   }
 
   async create(input: ProjectInput): Promise<ProjectResponse> {
     const project = await this.projectModel.create(input);
+    await this.syncSkills(project, input);
     return this.toResponse(project);
   }
 
@@ -37,6 +36,7 @@ export class ProjectsService {
     if (!isValidObjectId(id)) throw new NotFoundException('Project was not found');
     const project = await this.projectModel.findByIdAndUpdate(id, input, { new: true, runValidators: true }).exec();
     if (!project) throw new NotFoundException('Project was not found');
+    await this.syncSkills(project, input);
     return this.toResponse(project);
   }
 
@@ -44,13 +44,14 @@ export class ProjectsService {
     if (!isValidObjectId(id)) throw new NotFoundException('Project was not found');
     const result = await this.projectModel.findByIdAndDelete(id).exec();
     if (!result) throw new NotFoundException('Project was not found');
+    await this.content.removeProjectSkills(id);
     return { deleted: true };
   }
 
   async findById(id: string): Promise<ProjectResponse> {
-    if (!isValidObjectId(id)) throw new NotFoundException('Published project was not found');
-    const project = await this.projectModel.findOne({ _id: id, published: true }).exec();
-    if (!project) throw new NotFoundException('Published project was not found');
+    if (!isValidObjectId(id)) throw new NotFoundException('Project was not found');
+    const project = await this.projectModel.findById(id).exec();
+    if (!project) throw new NotFoundException('Project was not found');
 
     return this.toResponse(project);
   }
@@ -90,11 +91,16 @@ export class ProjectsService {
       repositoryUrl: project.repositoryUrl,
       liveUrl: project.liveUrl,
       caseStudyUrl: project.caseStudyUrl,
-      featured: project.featured,
-      published: project.published,
-      order: project.order ?? 0,
       createdAt: project.createdAt?.toISOString(),
       updatedAt: project.updatedAt?.toISOString(),
     };
+  }
+
+  private syncSkills(project: ProjectDocument, input: ProjectInput) {
+    return this.content.syncProjectSkills(project._id.toString(), project.name, {
+      technologies: input.technologies,
+      libraries: input.libraries,
+      tools: input.stack.tools,
+    });
   }
 }
