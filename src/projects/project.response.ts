@@ -9,6 +9,8 @@ export interface ProjectResponse {
   client?: string;
   year?: number;
   duration?: string;
+  startedAt?: string;
+  completedAt?: string;
   status: string;
   coverImage?: {
     url: string;
@@ -35,6 +37,7 @@ export interface ProjectResponse {
   outcomes: string[];
   metrics: Array<{ label: string; value: string }>;
   githubUrl?: string;
+  githubUrls: string[];
   repositoryUrl?: string;
   liveUrl?: string;
   caseStudyUrl?: string;

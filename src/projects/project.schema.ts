@@ -69,6 +69,12 @@ export class Project {
   @Prop({ trim: true, maxlength: 80 })
   duration?: string;
 
+  @Prop({ trim: true, match: /^\d{4}-\d{2}-\d{2}$/ })
+  startedAt?: string;
+
+  @Prop({ trim: true, match: /^\d{4}-\d{2}-\d{2}$/ })
+  completedAt?: string;
+
   @Prop({ trim: true, maxlength: 80, default: 'completed' })
   status: string;
 
@@ -104,6 +110,9 @@ export class Project {
 
   @Prop({ trim: true, match: /^https?:\/\//i })
   githubUrl?: string;
+
+  @Prop({ type: [String], default: [] })
+  githubUrls: string[];
 
   @Prop({ trim: true, match: /^https?:\/\//i })
   repositoryUrl?: string;

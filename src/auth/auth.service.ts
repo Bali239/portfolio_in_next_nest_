@@ -116,7 +116,16 @@ export class AuthService {
 
   async revoke(token?: string) { if (!token) return; try { const payload = await this.verify(token, 'refresh'); await this.sessionModel.findByIdAndUpdate(payload.sessionId, { revokedAt: new Date() }).exec(); } catch { /* logout is idempotent */ } }
 
-  private async verify(token: string, type: TokenPayload['type']) { const payload = await this.jwt.verifyAsync<TokenPayload>(token, { secret: this.secret(type === 'access' ? 'JWT_ACCESS_SECRET' : 'JWT_REFRESH_SECRET') }); if (payload.type !== type) throw new UnauthorizedException('Unauthorized'); return payload; }
+  private async verify(token: string, type: TokenPayload['type']) {
+    try {
+      const payload = await this.jwt.verifyAsync<TokenPayload>(token, { secret: this.secret(type === 'access' ? 'JWT_ACCESS_SECRET' : 'JWT_REFRESH_SECRET') });
+      if (payload.type !== type) throw new UnauthorizedException('Unauthorized');
+      return payload;
+    } catch (error) {
+      if (error instanceof UnauthorizedException) throw error;
+      throw new UnauthorizedException('Unauthorized');
+    }
+  }
   private secret(name: string) { const value = this.config.get<string>(name); if (!value || value.length < 32) throw new Error(`${name} must be configured with at least 32 characters`); return value; }
   private hash(value: string) { return createHash('sha256').update(value).digest('hex'); }
   private safeCompare(a: string, b: string) { const left = Buffer.from(a); const right = Buffer.from(b); return left.length === right.length && timingSafeEqual(left, right); }
