@@ -5,7 +5,7 @@ import { isValidObjectId, Types } from 'mongoose';
 import { z } from 'zod';
 import { ActivityService } from '../activity/activity.service.js';
 
-export const CONTENT_TYPES = ['skills', 'experience', 'education', 'certificates', 'achievements', 'services', 'testimonials', 'social-links', 'profile', 'settings'] as const;
+export const CONTENT_TYPES = ['skills', 'experience', 'education', 'certificates', 'achievements', 'services', 'testimonials', 'social-links', 'profile', 'contact', 'settings'] as const;
 export type ContentType = typeof CONTENT_TYPES[number];
 const contentSchema = z.object({}).catchall(z.unknown());
 
