@@ -76,6 +76,12 @@ export class ProjectsService {
 
   private toResponse(project: ProjectDocument): ProjectResponse {
     const legacyType: unknown = project.get('projectType');
+    const storedProjectTypes = project.projectTypes?.length
+      ? project.projectTypes
+      : typeof legacyType === 'string' &&
+          !['frontend', 'backend'].includes(legacyType)
+        ? [legacyType]
+        : [];
     return {
       id: project._id.toString(),
       name: project.name,
@@ -90,12 +96,13 @@ export class ProjectsService {
       startedAt: project.startedAt,
       completedAt: project.completedAt,
       status: project.status ?? 'completed',
-      projectTypes: project.projectTypes?.length
-        ? project.projectTypes
-        : typeof legacyType === 'string' &&
-            !['frontend', 'backend'].includes(legacyType)
-          ? [legacyType]
-          : [],
+      projectTypes: [
+        ...new Set(
+          storedProjectTypes.flatMap((type) =>
+            type === 'ai-ml' ? ['ai', 'ml'] : [type],
+          ),
+        ),
+      ],
       featured: project.featured ?? false,
       publicationStatus: project.publicationStatus ?? 'published',
       coverImage: project.coverImage,

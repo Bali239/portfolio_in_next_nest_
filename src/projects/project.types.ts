@@ -1,6 +1,7 @@
 export const PROJECT_TYPES = [
   'full-stack',
-  'ai-ml',
+  'ai',
+  'ml',
   'rag',
   'agentic-ai',
   'other',
