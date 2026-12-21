@@ -34,7 +34,14 @@ export class ProjectsService {
 
   async update(id: string, input: ProjectInput): Promise<ProjectResponse> {
     if (!isValidObjectId(id)) throw new NotFoundException('Project was not found');
-    const project = await this.projectModel.findByIdAndUpdate(id, { ...input, slug: await this.uniqueSlug(input.slug || input.name, id) }, { new: true, runValidators: true }).exec();
+    const project = await this.projectModel.findByIdAndUpdate(
+      id,
+      {
+        $set: { ...input, slug: await this.uniqueSlug(input.slug || input.name, id) },
+        $unset: { projectType: '' },
+      },
+      { new: true, runValidators: true },
+    ).exec();
     if (!project) throw new NotFoundException('Project was not found');
     await this.syncSkills(project, input);
     return this.toResponse(project);
@@ -68,6 +75,7 @@ export class ProjectsService {
   }
 
   private toResponse(project: ProjectDocument): ProjectResponse {
+    const legacyType: unknown = project.get('projectType');
     return {
       id: project._id.toString(),
       name: project.name,
@@ -82,7 +90,12 @@ export class ProjectsService {
       startedAt: project.startedAt,
       completedAt: project.completedAt,
       status: project.status ?? 'completed',
-      projectType: project.projectType,
+      projectTypes: project.projectTypes?.length
+        ? project.projectTypes
+        : typeof legacyType === 'string' &&
+            !['frontend', 'backend'].includes(legacyType)
+          ? [legacyType]
+          : [],
       featured: project.featured ?? false,
       publicationStatus: project.publicationStatus ?? 'published',
       coverImage: project.coverImage,

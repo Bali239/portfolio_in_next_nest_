@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PROJECT_TYPES } from './project.types.js';
 
 const imageSchema = z.object({
   url: z.string().trim().refine((value) => /^https?:\/\//i.test(value) || value.startsWith('/'), 'Image URL must be an HTTP(S) URL or client-relative path'),
@@ -22,7 +23,10 @@ export const projectInputSchema = z.object({
   startedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')),
   completedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')),
   status: z.string().trim().max(80).default('completed'),
-  projectType: z.enum(['full-stack', 'frontend', 'backend', 'ai-ml', 'rag', 'agentic-ai', 'other']).optional(),
+  projectTypes: z.array(z.enum(PROJECT_TYPES))
+    .max(PROJECT_TYPES.length)
+    .refine((types) => new Set(types).size === types.length, 'Project types must be unique')
+    .default([]),
   featured: z.boolean().default(false),
   publicationStatus: z.enum(['draft', 'published']).default('published'),
   coverImage: imageSchema.optional(),

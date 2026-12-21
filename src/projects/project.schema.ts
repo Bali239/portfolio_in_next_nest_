@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import type { HydratedDocument } from 'mongoose';
+import { PROJECT_TYPES } from './project.types.js';
 
 @Schema({ _id: false })
 export class ProjectImage {
@@ -150,8 +151,8 @@ export class Project {
   @Prop({ trim: true, maxlength: 80, default: 'completed' })
   status: string;
 
-  @Prop({ trim: true, enum: ['full-stack', 'frontend', 'backend', 'ai-ml', 'rag', 'agentic-ai', 'other'] })
-  projectType?: string;
+  @Prop({ type: [String], enum: PROJECT_TYPES, default: [] })
+  projectTypes: string[];
 
   @Prop({ default: false })
   featured: boolean;

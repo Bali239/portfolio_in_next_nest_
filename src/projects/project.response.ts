@@ -12,7 +12,7 @@ export interface ProjectResponse {
   startedAt?: string;
   completedAt?: string;
   status: string;
-  projectType?: string;
+  projectTypes: string[];
   featured: boolean;
   publicationStatus: string;
   coverImage?: {

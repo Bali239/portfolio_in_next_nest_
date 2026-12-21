@@ -78,7 +78,7 @@ const projects = [
     ],
     category: 'Real-time Communication',
     role: 'Full-stack developer',
-    projectType: 'full-stack',
+    projectTypes: ['full-stack', 'ai-ml'],
     status: 'completed',
     featured: false,
     publicationStatus: 'draft',
