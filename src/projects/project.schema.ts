@@ -11,6 +11,9 @@ export class ProjectImage {
 
   @Prop({ trim: true, maxlength: 240 })
   caption?: string;
+
+  @Prop({ min: 0, default: 0 })
+  order?: number;
 }
 
 @Schema({ _id: false })
@@ -23,6 +26,9 @@ export class ProjectStack {
 
   @Prop({ type: [String], default: [] })
   database: string[];
+
+  @Prop({ type: [String], default: [] })
+  aiMl: string[];
 
   @Prop({ type: [String], default: [] })
   infrastructure: string[];
@@ -38,12 +44,81 @@ export class ProjectMetric {
 
   @Prop({ required: true, trim: true, maxlength: 80 })
   value: string;
+
+  @Prop({ trim: true, maxlength: 240 })
+  description?: string;
+}
+
+@Schema({ _id: false })
+export class ProjectLink {
+  @Prop({ required: true, trim: true, maxlength: 100 })
+  label: string;
+
+  @Prop({ required: true, trim: true, match: /^https?:\/\//i })
+  url: string;
+
+  @Prop({ required: true, trim: true, maxlength: 60 })
+  type: string;
+}
+
+@Schema({ _id: false })
+export class ProjectFeature {
+  @Prop({ required: true, trim: true, maxlength: 120 })
+  title: string;
+
+  @Prop({ required: true, trim: true, maxlength: 500 })
+  description: string;
+
+  @Prop({ trim: true, maxlength: 80 })
+  icon?: string;
+}
+
+@Schema({ _id: false })
+export class ProjectChallenge {
+  @Prop({ required: true, trim: true, maxlength: 160 })
+  title: string;
+
+  @Prop({ required: true, trim: true, maxlength: 1000 })
+  problem: string;
+
+  @Prop({ required: true, trim: true, maxlength: 1000 })
+  solution: string;
+
+  @Prop({ trim: true, maxlength: 2000 })
+  technicalExplanation?: string;
+}
+
+@Schema({ _id: false })
+export class ProjectImprovement {
+  @Prop({ required: true, trim: true, maxlength: 160 })
+  title: string;
+
+  @Prop({ required: true, trim: true, maxlength: 1000 })
+  description: string;
+
+  @Prop({ trim: true, enum: ['low', 'medium', 'high'] })
+  priority?: string;
+}
+
+@Schema({ _id: false })
+export class ProjectArchitecture {
+  @Prop({ trim: true, maxlength: 5000, default: '' }) overview: string;
+  @Prop({ trim: true, match: /^https?:\/\//i }) diagramUrl?: string;
+  @Prop({ trim: true, maxlength: 160 }) diagramAlt?: string;
+  @Prop({ trim: true, maxlength: 3000, default: '' }) frontend: string;
+  @Prop({ trim: true, maxlength: 3000, default: '' }) backend: string;
+  @Prop({ trim: true, maxlength: 3000, default: '' }) database: string;
+  @Prop({ trim: true, maxlength: 3000, default: '' }) integrations: string;
+  @Prop({ trim: true, maxlength: 3000, default: '' }) decisions: string;
 }
 
 @Schema({ timestamps: true, collection: 'projects' })
 export class Project {
   @Prop({ required: true, trim: true })
   name: string;
+
+  @Prop({ trim: true, lowercase: true, unique: true, sparse: true, match: /^[a-z0-9]+(?:-[a-z0-9]+)*$/ })
+  slug?: string;
 
   @Prop({ required: true, trim: true, maxlength: 500 })
   summary: string;
@@ -75,6 +150,15 @@ export class Project {
   @Prop({ trim: true, maxlength: 80, default: 'completed' })
   status: string;
 
+  @Prop({ trim: true, enum: ['full-stack', 'frontend', 'backend', 'ai-ml', 'rag', 'agentic-ai', 'other'] })
+  projectType?: string;
+
+  @Prop({ default: false })
+  featured: boolean;
+
+  @Prop({ trim: true, enum: ['draft', 'published'], default: 'published' })
+  publicationStatus: string;
+
   @Prop({ type: ProjectImage })
   coverImage?: ProjectImage;
 
@@ -104,6 +188,33 @@ export class Project {
 
   @Prop({ type: [ProjectMetric], default: [] })
   metrics: ProjectMetric[];
+
+  @Prop({ type: [ProjectLink], default: [] })
+  links: ProjectLink[];
+
+  @Prop({ type: ProjectArchitecture, default: () => ({}) })
+  architecture: ProjectArchitecture;
+
+  @Prop({ type: Object, default: () => ({}) })
+  problemSolution: { problemStatement?: string; proposedSolution?: string; targetAudience?: string; whyBuilt?: string };
+
+  @Prop({ trim: true, maxlength: 5000, default: '' })
+  projectOutcomes: string;
+
+  @Prop({ trim: true, maxlength: 5000, default: '' })
+  achievements: string;
+
+  @Prop({ trim: true, maxlength: 5000, default: '' })
+  lessonsLearned: string;
+
+  @Prop({ type: [ProjectFeature], default: [] })
+  featureDetails: ProjectFeature[];
+
+  @Prop({ type: [ProjectChallenge], default: [] })
+  challengeDetails: ProjectChallenge[];
+
+  @Prop({ type: [ProjectImprovement], default: [] })
+  futureImprovements: ProjectImprovement[];
 
   @Prop({ trim: true, match: /^https?:\/\//i })
   githubUrl?: string;
