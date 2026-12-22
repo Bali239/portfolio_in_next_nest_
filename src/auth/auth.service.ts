@@ -92,7 +92,7 @@ export class AuthService {
   async createSession(user: UserDocument, metadata: { userAgent?: string; ipAddress?: string }) {
     const rawRefresh = randomBytes(48).toString('base64url');
     const session = await this.sessionModel.create({ userId: user._id, refreshTokenHash: this.hash(rawRefresh), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), ...metadata });
-    const access = await this.jwt.signAsync({ sub: user._id.toString(), role: 'admin', sessionId: session._id.toString(), type: 'access' } satisfies TokenPayload, { secret: this.secret('JWT_ACCESS_SECRET'), expiresIn: '15m' });
+    const access = await this.jwt.signAsync({ sub: user._id.toString(), role: 'admin', sessionId: session._id.toString(), type: 'access' } satisfies TokenPayload, { secret: this.secret('JWT_ACCESS_SECRET'), expiresIn: '50m' });
     const refresh = await this.jwt.signAsync({ sub: user._id.toString(), role: 'admin', sessionId: session._id.toString(), type: 'refresh' } satisfies TokenPayload, { secret: this.secret('JWT_REFRESH_SECRET'), expiresIn: '30d' });
     return { user, access, refresh };
   }
