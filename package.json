@@ -18,6 +18,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "seed": "npm run build && node --env-file=.env dist/scripts/seed.js",
+    "migrate:skills": "npm run build && node --env-file=.env dist/scripts/migrate-skills.js",
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts"

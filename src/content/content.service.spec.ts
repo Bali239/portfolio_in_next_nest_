@@ -1,4 +1,6 @@
 import type { Connection } from 'mongoose';
+import { Types } from 'mongoose';
+import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { ActivityService } from '../activity/activity.service.js';
 import { ContentService } from './content.service.js';
@@ -18,10 +20,23 @@ describe('ContentService.list', () => {
     const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
     const service = new ContentService(connection, {} as ActivityService);
 
-    await service.list('skills', { status: 'inactive', sortBy: 'name', sortOrder: 'desc' });
+    await service.list('skills', { status: 'inactive', category: 'Frontend Development', proficiency: 'Advanced', sortBy: 'name', sortOrder: 'desc' });
 
-    expect(collection.find).toHaveBeenCalledWith({ visible: false });
+    expect(collection.find).toHaveBeenCalledWith({ isPublished: false, category: 'Frontend Development', proficiency: 'Advanced' });
     expect(cursor.sort).toHaveBeenCalledWith({ name: -1, _id: 1 });
+  });
+
+  it('uses display order for skills while preserving other content status fields', async () => {
+    const cursor = { sort: vi.fn().mockReturnThis(), skip: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(), toArray: vi.fn().mockResolvedValue([]) };
+    const collection = { find: vi.fn().mockReturnValue(cursor), countDocuments: vi.fn().mockResolvedValue(0) };
+    const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
+    const service = new ContentService(connection, {} as ActivityService);
+
+    await service.list('skills', {});
+    await service.list('experience', { status: 'active' });
+
+    expect(cursor.sort).toHaveBeenNthCalledWith(1, { displayOrder: 1, createdAt: -1 });
+    expect(collection.find).toHaveBeenLastCalledWith({ published: true });
   });
 
   it('ignores unsupported status and sort parameters while preserving default ordering', async () => {
@@ -67,5 +82,105 @@ describe('ContentService.list', () => {
       { location: { $regex: 'Acme \\(Corp\\)', $options: 'i' } },
       { description: { $regex: 'Acme \\(Corp\\)', $options: 'i' } },
     ] });
+  });
+});
+
+describe('ContentService skills', () => {
+  it('returns normalized, non-empty category options from stored skills', async () => {
+    const collection = { distinct: vi.fn().mockResolvedValue(['Backend', ' Frontend ', '', 'Backend', '   ']) };
+    const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
+    const service = new ContentService(connection, {} as ActivityService);
+
+    await expect(service.listSkillCategories()).resolves.toEqual(['Backend', 'Frontend']);
+  });
+
+  it('publishes only explicitly published skills and only published related projects', async () => {
+    const skillId = new Types.ObjectId();
+    const publishedProjectId = new Types.ObjectId();
+    const draftProjectId = new Types.ObjectId();
+    const skillsCursor = { sort: vi.fn().mockReturnThis(), toArray: vi.fn().mockResolvedValue([{
+      _id: skillId,
+      name: 'React.js',
+      isPublished: true,
+      projects: [],
+      sourceProjectIds: [publishedProjectId.toString(), draftProjectId.toString()],
+      excludedProjectIds: [],
+    }]) };
+    const skillsCollection = { find: vi.fn().mockReturnValue(skillsCursor) };
+    const projectsCollection = {
+      find: vi.fn().mockReturnValue({ toArray: vi.fn().mockResolvedValue([{ _id: publishedProjectId, name: 'Portfolio', slug: 'portfolio' }]) }),
+    };
+    const connection = { collection: vi.fn((name: string) => name === 'skills' ? skillsCollection : projectsCollection) } as unknown as Connection;
+    const service = new ContentService(connection, {} as ActivityService);
+
+    const result = await service.publicList('skills');
+
+    expect(skillsCollection.find).toHaveBeenCalledWith({ isPublished: true });
+    expect(result[0].projects).toEqual([{ id: publishedProjectId.toString(), name: 'Portfolio', slug: 'portfolio' }]);
+    expect(result[0]).not.toHaveProperty('sourceProjectIds');
+    expect(projectsCollection.find).toHaveBeenCalledWith(expect.objectContaining({ $or: [{ publicationStatus: 'published' }, { publicationStatus: { $exists: false } }] }), expect.any(Object));
+  });
+
+  it('rejects percentage proficiency values before writing', async () => {
+    const collection = { insertOne: vi.fn() };
+    const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
+    const service = new ContentService(connection, {} as ActivityService);
+
+    await expect(service.create('skills', { name: 'React.js', category: 'Frontend', proficiency: 95 }, 'admin')).rejects.toBeInstanceOf(BadRequestException);
+    expect(collection.insertOne).not.toHaveBeenCalled();
+  });
+
+  it('creates and edits skills with normalized slugs and publication state', async () => {
+    const skillId = new Types.ObjectId();
+    const storedSkill = { _id: skillId, name: 'React.js', nameKey: 'react.js', slug: 'react-js', category: 'Frontend', proficiency: 'Advanced', isPublished: false };
+    const collection = {
+      findOne: vi.fn(async (filter: Record<string, unknown>) => filter._id instanceof Types.ObjectId ? storedSkill : null),
+      insertOne: vi.fn().mockResolvedValue({ insertedId: skillId }),
+      updateOne: vi.fn().mockResolvedValue({ matchedCount: 1 }),
+    };
+    const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
+    const record = vi.fn().mockResolvedValue(undefined);
+    const activity = { record } as unknown as ActivityService;
+    const service = new ContentService(connection, activity);
+    const input = { name: 'React.js', category: 'Frontend', proficiency: 'Advanced', isPublished: true };
+
+    await service.create('skills', input, 'admin-id');
+    await service.update('skills', skillId.toString(), { ...input, isPublished: false }, 'admin-id');
+
+    expect(collection.insertOne).toHaveBeenCalledWith(expect.objectContaining({ slug: 'react-js', proficiency: 'Advanced', isPublished: true }));
+    expect(collection.updateOne).toHaveBeenCalledWith({ _id: skillId }, { $set: expect.objectContaining({ proficiency: 'Advanced', isPublished: false }) });
+    expect(record).toHaveBeenCalledTimes(2);
+  });
+
+  it('deletes a skill without mutating project records', async () => {
+    const skillId = new Types.ObjectId();
+    const collection = { deleteOne: vi.fn().mockResolvedValue({ deletedCount: 1 }) };
+    const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
+    const record = vi.fn().mockResolvedValue(undefined);
+    const activity = { record } as unknown as ActivityService;
+    const service = new ContentService(connection, activity);
+
+    await expect(service.remove('skills', skillId.toString(), 'admin-id')).resolves.toEqual({ deleted: true });
+
+    expect(collection.deleteOne).toHaveBeenCalledWith({ _id: skillId });
+    expect(record).toHaveBeenCalledWith('deleted', 'skills', 'admin-id', skillId.toString());
+  });
+
+  it('removes only the deleted project from synced associations', async () => {
+    const projectId = new Types.ObjectId().toString();
+    const otherProjectId = new Types.ObjectId().toString();
+    const skill = { _id: new Types.ObjectId(), sourceProjectIds: [projectId, otherProjectId], excludedProjectIds: [projectId] };
+    const collection = {
+      find: vi.fn().mockReturnValue({ toArray: vi.fn().mockResolvedValue([skill]) }),
+      updateOne: vi.fn().mockResolvedValue({ matchedCount: 1 }),
+      deleteMany: vi.fn().mockResolvedValue({ deletedCount: 0 }),
+    };
+    const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
+    const service = new ContentService(connection, {} as ActivityService);
+
+    await service.removeProjectSkills(projectId);
+
+    expect(collection.updateOne).toHaveBeenCalledWith({ _id: skill._id }, { $set: { sourceProjectIds: [otherProjectId], excludedProjectIds: [], updatedAt: expect.any(Date) } });
+    expect(collection.deleteMany).toHaveBeenCalledWith({ source: 'project', sourceProjectId: projectId });
   });
 });

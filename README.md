@@ -129,3 +129,7 @@ Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
 Set `ADMIN_API_TOKEN` in the API environment to a private random value of at least 24 characters, then open `/admin/projects` in the client and enter that token. The admin API supports listing, creating, editing, and deleting projects. Keep the token out of source control and remove the admin page after project setup is complete.
 
 Project cover and gallery images are stored as image URLs in MongoDB. Use a public HTTPS image URL or a path served by the client (for example `/images/project-dashboard.png`). Cover images are displayed in a 16:9 desktop preview.
+
+## Skills migration
+
+Before enabling the new Skills experience, set `MONGO_URI` in `server/.env` and run `npm run migrate:skills` from `server/` to review the dry-run summary. After reviewing the affected record counts, apply the idempotent migration with `npm run migrate:skills -- --apply`. The migration preserves legacy numeric proficiency for manual review and does not publish project-derived skills.
