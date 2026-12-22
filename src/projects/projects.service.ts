@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 import { Project, ProjectDocument } from './project.schema.js';
@@ -28,7 +28,6 @@ export class ProjectsService {
 
   async create(input: ProjectInput): Promise<ProjectResponse> {
     const project = await this.projectModel.create({ ...input, slug: await this.uniqueSlug(input.slug || input.name) });
-    await this.syncSkills(project, input);
     return this.toResponse(project);
   }
 
@@ -43,15 +42,16 @@ export class ProjectsService {
       { new: true, runValidators: true },
     ).exec();
     if (!project) throw new NotFoundException('Project was not found');
-    await this.syncSkills(project, input);
     return this.toResponse(project);
   }
 
   async delete(id: string): Promise<{ deleted: true }> {
     if (!isValidObjectId(id)) throw new NotFoundException('Project was not found');
+    const project = await this.projectModel.findById(id).exec();
+    if (!project) throw new NotFoundException('Project was not found');
+    await this.content.removeProjectSkills(id);
     const result = await this.projectModel.findByIdAndDelete(id).exec();
     if (!result) throw new NotFoundException('Project was not found');
-    await this.content.removeProjectSkills(id);
     return { deleted: true };
   }
 
@@ -149,11 +149,4 @@ export class ProjectsService {
     return slug;
   }
 
-  private syncSkills(project: ProjectDocument, input: ProjectInput) {
-    return this.content.syncProjectSkills(project._id.toString(), project.name, {
-      technologies: input.technologies,
-      libraries: input.libraries,
-      tools: input.stack.tools,
-    });
-  }
 }

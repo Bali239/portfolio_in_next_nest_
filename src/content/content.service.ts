@@ -21,7 +21,7 @@ const contentStatusFields: Partial<Record<ContentType, 'published' | 'visible' |
   contact: 'visible',
 };
 const contentSortFields: Partial<Record<ContentType, string[]>> = {
-  skills: ['name', 'category', 'displayOrder', 'createdAt'],
+  skills: ['name', 'category', 'expertise', 'startedAt', 'displayOrder', 'createdAt'],
   experience: ['company', 'position', 'startDate', 'order', 'createdAt'],
   education: ['institution', 'degree', 'startDate', 'order', 'createdAt'],
   certificates: ['title', 'issuingOrganization', 'issueDate', 'order', 'createdAt'],
@@ -46,6 +46,46 @@ const contentSearchFields: Partial<Record<ContentType, string[]>> = {
   contact: ['headline', 'intro', 'email'],
   settings: ['websiteTitle', 'websiteDescription', 'seoTitle', 'seoDescription'],
 };
+
+const skillNameKey = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+const dateOnly = (value: unknown) => {
+  if (value instanceof Date && Number.isNaN(value.getTime())) return undefined;
+  const result = value instanceof Date ? value.toISOString().slice(0, 10) : typeof value === 'string' ? value : undefined;
+  if (!result || !/^\d{4}-\d{2}-\d{2}$/.test(result)) return undefined;
+  const [year, month, day] = result.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10) === result ? result : undefined;
+};
+
+export function calculateSkillExperience(startedAt: unknown, now = new Date()) {
+  const start = dateOnly(startedAt);
+  if (!start || !/^\d{4}-\d{2}-\d{2}$/.test(start)) return 'Experience duration not specified';
+  const [startYear, startMonth, startDay] = start.split('-').map(Number);
+  const end = now.toISOString().slice(0, 10);
+  const [endYear, endMonth, endDay] = end.split('-').map(Number);
+  const startTime = Date.UTC(startYear, startMonth - 1, startDay);
+  const endTime = Date.UTC(endYear, endMonth - 1, endDay);
+  if (startTime > endTime) return 'Start date is in the future';
+
+  const addMonths = (months: number) => {
+    const monthIndex = startYear * 12 + startMonth - 1 + months;
+    const year = Math.floor(monthIndex / 12);
+    const month = monthIndex % 12;
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    return Date.UTC(year, month, Math.min(startDay, lastDay));
+  };
+
+  let totalMonths = (endYear - startYear) * 12 + endMonth - startMonth;
+  if (addMonths(totalMonths) > endTime) totalMonths -= 1;
+  const years = Math.floor(totalMonths / 12);
+  const months = totalMonths % 12;
+  const days = Math.floor((endTime - addMonths(totalMonths)) / 86400000);
+  const parts = [
+    years ? `${years} ${years === 1 ? 'year' : 'years'}` : '',
+    months ? `${months} ${months === 1 ? 'month' : 'months'}` : '',
+    days ? `${days} ${days === 1 ? 'day' : 'days'}` : '',
+  ].filter(Boolean);
+  return parts.join(', ') || 'Less than one day';
+}
 
 @Injectable()
 export class ContentService {
@@ -85,7 +125,7 @@ export class ContentService {
     const current = currentId ? await collection.findOne({ _id: new Types.ObjectId(currentId) }) : null;
     if (currentId && !current) throw new NotFoundException('Content was not found');
 
-    const nameKey = value.name.toLowerCase();
+    const nameKey = skillNameKey(value.name);
     const duplicate = await collection.findOne({ nameKey, ...(currentId ? { _id: { $ne: new Types.ObjectId(currentId) } } : {}) });
     if (duplicate) throw new ConflictException('A skill with this name already exists.');
     if (value.projects.length) {
@@ -94,23 +134,17 @@ export class ContentService {
       if (projects.length !== projectIds.length) throw new BadRequestException('One or more selected projects could not be found.');
     }
 
-    const sourceProjectIds = Array.isArray(current?.sourceProjectIds) ? current.sourceProjectIds.map((id: unknown) => String(id)) : [];
-    const selectedProjects = new Set(value.projects);
-    const excludedProjectIds = new Set(Array.isArray(current?.excludedProjectIds) ? current.excludedProjectIds.map((id: unknown) => String(id)) : []);
-    for (const projectId of sourceProjectIds) {
-      if (selectedProjects.has(projectId)) excludedProjectIds.delete(projectId);
-      else excludedProjectIds.add(projectId);
-    }
-    const projects = value.projects.filter((id) => !sourceProjectIds.includes(id));
     const slug = await this.uniqueSkillSlug(value.slug ?? String(current?.slug ?? value.name), currentId);
 
     return {
       ...value,
       slug,
       nameKey,
-      projects,
-      sourceProjectIds,
-      excludedProjectIds: [...excludedProjectIds],
+      expertise: value.expertise ?? null,
+      startedAt: value.startedAt ? new Date(`${value.startedAt}T00:00:00.000Z`) : null,
+      projects: value.projects,
+      sourceProjectIds: [],
+      excludedProjectIds: [],
       legacyProficiency: current?.legacyProficiency,
     };
   }
@@ -118,22 +152,29 @@ export class ContentService {
   private async addSkillProjectSummaries(items: Record<string, any>[], publicOnly: boolean) {
     const projectIds = [...new Set(items.flatMap((item) => [
       ...(Array.isArray(item.projects) ? item.projects : []),
-      ...(Array.isArray(item.sourceProjectIds) ? item.sourceProjectIds : []),
+      ...(!publicOnly && Array.isArray(item.sourceProjectIds) ? item.sourceProjectIds : []),
+      ...(!publicOnly && item.sourceProjectId ? [item.sourceProjectId] : []),
     ]).map((id) => String(id)).filter((id) => isValidObjectId(id)))];
     const projects = projectIds.length ? await this.connection.collection('projects').find({
       _id: { $in: projectIds.map((id) => new Types.ObjectId(id)) },
-      ...(publicOnly ? { $or: [{ publicationStatus: 'published' }, { publicationStatus: { $exists: false } }] } : {}),
-    }, { projection: { _id: 1, name: 1, slug: 1 } }).toArray() : [];
-    const summaries = new Map(projects.map((project) => [project._id.toString(), { id: project._id.toString(), name: project.name, slug: project.slug }]));
+      ...(publicOnly ? { $and: [
+        { $or: [{ publicationStatus: 'published' }, { publicationStatus: { $exists: false } }] },
+        { published: { $ne: false } },
+      ] } : {}),
+    }, { projection: { _id: 1, name: 1, slug: 1, summary: 1, coverImage: 1 } }).toArray() : [];
+    const summaries = new Map(projects.map((project) => [project._id.toString(), { id: project._id.toString(), name: project.name, slug: project.slug, summary: project.summary, coverImage: project.coverImage }]));
 
     return items.map((item) => {
       const excluded = new Set((Array.isArray(item.excludedProjectIds) ? item.excludedProjectIds : []).map((id: unknown) => String(id)));
       const relatedIds = [...new Set([
         ...(Array.isArray(item.projects) ? item.projects : []),
-        ...(Array.isArray(item.sourceProjectIds) ? item.sourceProjectIds : []),
+        ...(!publicOnly && Array.isArray(item.sourceProjectIds) ? item.sourceProjectIds : []),
+        ...(!publicOnly && item.sourceProjectId ? [item.sourceProjectId] : []),
       ].map((id) => String(id)))].filter((id) => !excluded.has(id));
       const relatedProjects = relatedIds.flatMap((id) => summaries.has(id) ? [summaries.get(id)] : []);
       const result: Record<string, unknown> = { ...item, id: item._id.toString(), _id: undefined };
+      if (item.startedAt) result.startedAt = dateOnly(item.startedAt) ?? null;
+      result.experienceDuration = calculateSkillExperience(item.startedAt);
       if (publicOnly) {
         result.projects = relatedProjects;
         delete result.sourceProjectIds;
@@ -150,67 +191,38 @@ export class ContentService {
     });
   }
 
-  async syncProjectSkills(projectId: string, projectName: string, groups: { technologies: string[]; libraries: string[]; tools: string[] }) {
-    const collection = this.collection('skills');
-    const entries = [
-      ...groups.technologies.map((name) => ({ name, category: 'Technology' })),
-      ...groups.libraries.map((name) => ({ name, category: 'Library' })),
-      ...groups.tools.map((name) => ({ name, category: 'Tool' })),
-    ].map((entry) => ({ ...entry, name: entry.name.trim(), nameKey: entry.name.trim().toLowerCase() })).filter((entry) => entry.name);
-    const unique = [...new Map(entries.map((entry) => [entry.nameKey, entry])).values()];
-    const desiredKeys = unique.map((entry) => entry.nameKey);
-    const now = new Date();
-    const staleSkills = await collection.find({ sourceProjectIds: projectId, nameKey: { $nin: desiredKeys } }).toArray();
-    await Promise.all(staleSkills.map((skill) => {
-      const sourceProjectIds = (Array.isArray(skill.sourceProjectIds) ? skill.sourceProjectIds : []).map(String).filter((id) => id !== projectId);
-      const excludedProjectIds = (Array.isArray(skill.excludedProjectIds) ? skill.excludedProjectIds : []).map(String).filter((id) => id !== projectId);
-      return collection.updateOne({ _id: skill._id }, { $set: { sourceProjectIds, excludedProjectIds, updatedAt: now } });
-    }));
-    await Promise.all(unique.map(async (entry) => {
-      let skill = await collection.findOne({ nameKey: entry.nameKey });
-      if (!skill) {
-        const slug = await this.uniqueSkillSlug(entry.name);
-        const result = await collection.insertOne({
-          ...entry,
-          slug,
-          concepts: [],
-          projects: [],
-          sourceProjectIds: [projectId],
-          excludedProjectIds: [],
-          featured: false,
-          displayOrder: 0,
-          isPublished: false,
-          createdAt: now,
-          updatedAt: now,
-        });
-        skill = await collection.findOne({ _id: result.insertedId });
-      }
-      if (skill) await collection.updateOne({ _id: skill._id, excludedProjectIds: { $ne: projectId } }, { $addToSet: { sourceProjectIds: projectId }, $set: { updatedAt: now } });
-    }));
-  }
-
   async removeProjectSkills(projectId: string) {
-    const collection = this.collection('skills');
-    const linkedSkills = await collection.find({ sourceProjectIds: projectId }).toArray();
+    const collection = this.skillCollection();
+    const projectIds: Array<string | Types.ObjectId> = [projectId];
+    if (isValidObjectId(projectId)) projectIds.push(new Types.ObjectId(projectId));
+    const linkedSkills = await collection.find({ $or: [
+      { projects: { $in: projectIds } },
+      { sourceProjectIds: { $in: projectIds } },
+      { sourceProjectId: { $in: projectIds } },
+      { excludedProjectIds: { $in: projectIds } },
+    ] }).toArray();
     const updatedAt = new Date();
     await Promise.all(linkedSkills.map((skill) => {
-      const sourceProjectIds = (Array.isArray(skill.sourceProjectIds) ? skill.sourceProjectIds : []).map(String).filter((id) => id !== projectId);
-      const excludedProjectIds = (Array.isArray(skill.excludedProjectIds) ? skill.excludedProjectIds : []).map(String).filter((id) => id !== projectId);
-      return collection.updateOne({ _id: skill._id }, { $set: { sourceProjectIds, excludedProjectIds, updatedAt } });
+      const removeProjectId = (value: unknown) => (Array.isArray(value) ? value : []).map(String).filter((id) => id !== projectId);
+      return collection.updateOne({ _id: skill._id }, { $set: {
+        projects: removeProjectId(skill.projects),
+        sourceProjectIds: removeProjectId(skill.sourceProjectIds),
+        sourceProjectId: String(skill.sourceProjectId ?? '') === projectId ? null : skill.sourceProjectId,
+        excludedProjectIds: removeProjectId(skill.excludedProjectIds),
+        updatedAt,
+      } });
     }));
-    await collection.deleteMany({ source: 'project', sourceProjectId: projectId });
   }
 
-  async list(type: string, query: { search?: string; page?: number; limit?: number; published?: string; status?: string; category?: string; proficiency?: string; sortBy?: string; sortOrder?: string }) {
+  async list(type: string, query: { search?: string; page?: number; limit?: number; published?: string; status?: string; category?: string; sortBy?: string; sortOrder?: string }) {
     const collection = this.collection(type); const page = Math.max(1, Number(query.page) || 1); const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const contentType = type as ContentType;
     const filter: Record<string, unknown> = {};
-    if (query.published !== undefined) filter.published = query.published === 'true';
+    if (query.published !== undefined) filter[contentType === 'skills' ? 'isPublished' : 'published'] = query.published === 'true';
     const statusField = contentStatusFields[contentType];
     if (statusField && (query.status === 'active' || query.status === 'inactive')) filter[statusField] = query.status === 'active';
     if (contentType === 'skills') {
       if (query.category?.trim()) filter.category = query.category.trim();
-      if (query.proficiency?.trim()) filter.proficiency = query.proficiency.trim();
     }
     if (query.search?.trim()) {
       const searchTerm = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -242,7 +254,7 @@ export class ContentService {
     return [...new Set(categories.filter((category): category is string => typeof category === 'string').map((category) => category.trim()).filter(Boolean))].sort((left, right) => left.localeCompare(right));
   }
 
-  async get(type: string, id: string) { if (!isValidObjectId(id)) throw new NotFoundException('Content was not found'); const item = await this.collection(type).findOne({ _id: new Types.ObjectId(id) }); if (!item) throw new NotFoundException('Content was not found'); return { ...item, id: item._id.toString(), _id: undefined }; }
+  async get(type: string, id: string) { if (!isValidObjectId(id)) throw new NotFoundException('Content was not found'); const item = await this.collection(type).findOne({ _id: new Types.ObjectId(id) }); if (!item) throw new NotFoundException('Content was not found'); return type === 'skills' ? (await this.addSkillProjectSummaries([item], false))[0] : { ...item, id: item._id.toString(), _id: undefined }; }
 
   async create(type: string, input: unknown, administratorId: string) { const data = type === 'skills' ? await this.prepareSkillData(input) : this.contentData(input); const now = new Date(); const result = await this.collection(type).insertOne({ ...data, createdAt: now, updatedAt: now }); await this.activity.record('created', type, administratorId, result.insertedId.toString()); return this.get(type, result.insertedId.toString()); }
 

@@ -1,9 +1,9 @@
 import type { Connection } from 'mongoose';
 import { Types } from 'mongoose';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { ActivityService } from '../activity/activity.service.js';
-import { ContentService } from './content.service.js';
+import { calculateSkillExperience, ContentService } from './content.service.js';
 
 describe('ContentService.list', () => {
   it('filters status and sorts only by an allowlisted field', async () => {
@@ -20,9 +20,9 @@ describe('ContentService.list', () => {
     const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
     const service = new ContentService(connection, {} as ActivityService);
 
-    await service.list('skills', { status: 'inactive', category: 'Frontend Development', proficiency: 'Advanced', sortBy: 'name', sortOrder: 'desc' });
+    await service.list('skills', { status: 'inactive', category: 'Frontend Development', sortBy: 'name', sortOrder: 'desc' });
 
-    expect(collection.find).toHaveBeenCalledWith({ isPublished: false, category: 'Frontend Development', proficiency: 'Advanced' });
+    expect(collection.find).toHaveBeenCalledWith({ isPublished: false, category: 'Frontend Development' });
     expect(cursor.sort).toHaveBeenCalledWith({ name: -1, _id: 1 });
   });
 
@@ -98,12 +98,13 @@ describe('ContentService skills', () => {
     const skillId = new Types.ObjectId();
     const publishedProjectId = new Types.ObjectId();
     const draftProjectId = new Types.ObjectId();
+    const inferredOnlyProjectId = new Types.ObjectId();
     const skillsCursor = { sort: vi.fn().mockReturnThis(), toArray: vi.fn().mockResolvedValue([{
       _id: skillId,
       name: 'React.js',
       isPublished: true,
-      projects: [],
-      sourceProjectIds: [publishedProjectId.toString(), draftProjectId.toString()],
+      projects: [publishedProjectId.toString(), draftProjectId.toString()],
+      sourceProjectIds: [publishedProjectId.toString(), draftProjectId.toString(), inferredOnlyProjectId.toString()],
       excludedProjectIds: [],
     }]) };
     const skillsCollection = { find: vi.fn().mockReturnValue(skillsCursor) };
@@ -116,23 +117,59 @@ describe('ContentService skills', () => {
     const result = await service.publicList('skills');
 
     expect(skillsCollection.find).toHaveBeenCalledWith({ isPublished: true });
-    expect(result[0].projects).toEqual([{ id: publishedProjectId.toString(), name: 'Portfolio', slug: 'portfolio' }]);
+    expect(result[0].projects).toEqual([expect.objectContaining({ id: publishedProjectId.toString(), name: 'Portfolio', slug: 'portfolio' })]);
     expect(result[0]).not.toHaveProperty('sourceProjectIds');
-    expect(projectsCollection.find).toHaveBeenCalledWith(expect.objectContaining({ $or: [{ publicationStatus: 'published' }, { publicationStatus: { $exists: false } }] }), expect.any(Object));
+    expect(projectsCollection.find.mock.calls[0][0]._id.$in.map((id: Types.ObjectId) => id.toString())).toEqual([publishedProjectId.toString(), draftProjectId.toString()]);
+    expect(projectsCollection.find).toHaveBeenCalledWith(expect.objectContaining({ $and: [
+      { $or: [{ publicationStatus: 'published' }, { publicationStatus: { $exists: false } }] },
+      { published: { $ne: false } },
+    ] }), expect.any(Object));
   });
 
-  it('rejects percentage proficiency values before writing', async () => {
+  it('calculates calendar-aware experience and falls back when the date is missing', () => {
+    const now = new Date('2026-12-22T12:00:00.000Z');
+    expect(calculateSkillExperience('2026-12-04', now)).toBe('18 days');
+    expect(calculateSkillExperience('2025-08-01', now)).toBe('1 year, 4 months, 21 days');
+    expect(calculateSkillExperience('2024-07-10', now)).toBe('2 years, 5 months, 12 days');
+    expect(calculateSkillExperience('2024-02-29', new Date('2024-03-01T12:00:00.000Z'))).toBe('1 day');
+    expect(calculateSkillExperience(undefined, now)).toBe('Experience duration not specified');
+  });
+
+  it('rejects legacy proficiency values before writing', async () => {
     const collection = { insertOne: vi.fn() };
     const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
     const service = new ContentService(connection, {} as ActivityService);
 
-    await expect(service.create('skills', { name: 'React.js', category: 'Frontend', proficiency: 95 }, 'admin')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.create('skills', { name: 'React.js', category: 'Frontend', proficiency: 'Advanced' }, 'admin')).rejects.toBeInstanceOf(BadRequestException);
     expect(collection.insertOne).not.toHaveBeenCalled();
+  });
+
+  it('rejects an existing normalized skill name before inserting', async () => {
+    const collection = {
+      findOne: vi.fn().mockResolvedValue({ _id: new Types.ObjectId() }),
+      insertOne: vi.fn(),
+    };
+    const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
+    const service = new ContentService(connection, {} as ActivityService);
+
+    await expect(service.create('skills', { name: '  React  ', category: 'Frontend' }, 'admin')).rejects.toBeInstanceOf(ConflictException);
+    expect(collection.findOne).toHaveBeenCalledWith({ nameKey: 'react' });
+    expect(collection.insertOne).not.toHaveBeenCalled();
+  });
+
+  it('rejects project associations that do not resolve to existing projects', async () => {
+    const skillsCollection = { findOne: vi.fn().mockResolvedValue(null), insertOne: vi.fn() };
+    const projectsCollection = { find: vi.fn().mockReturnValue({ toArray: vi.fn().mockResolvedValue([]) }) };
+    const connection = { collection: vi.fn((name: string) => name === 'skills' ? skillsCollection : projectsCollection) } as unknown as Connection;
+    const service = new ContentService(connection, {} as ActivityService);
+
+    await expect(service.create('skills', { name: 'React', category: 'Frontend', projects: ['507f1f77bcf86cd799439011'] }, 'admin')).rejects.toBeInstanceOf(BadRequestException);
+    expect(skillsCollection.insertOne).not.toHaveBeenCalled();
   });
 
   it('creates and edits skills with normalized slugs and publication state', async () => {
     const skillId = new Types.ObjectId();
-    const storedSkill = { _id: skillId, name: 'React.js', nameKey: 'react.js', slug: 'react-js', category: 'Frontend', proficiency: 'Advanced', isPublished: false };
+    const storedSkill = { _id: skillId, name: 'React.js', nameKey: 'react.js', slug: 'react-js', category: 'Frontend', expertise: 90, isPublished: false };
     const collection = {
       findOne: vi.fn(async (filter: Record<string, unknown>) => filter._id instanceof Types.ObjectId ? storedSkill : null),
       insertOne: vi.fn().mockResolvedValue({ insertedId: skillId }),
@@ -142,13 +179,13 @@ describe('ContentService skills', () => {
     const record = vi.fn().mockResolvedValue(undefined);
     const activity = { record } as unknown as ActivityService;
     const service = new ContentService(connection, activity);
-    const input = { name: 'React.js', category: 'Frontend', proficiency: 'Advanced', isPublished: true };
+    const input = { name: 'React.js', category: 'Frontend', expertise: 90, startedAt: '2025-08-01', isPublished: true };
 
     await service.create('skills', input, 'admin-id');
     await service.update('skills', skillId.toString(), { ...input, isPublished: false }, 'admin-id');
 
-    expect(collection.insertOne).toHaveBeenCalledWith(expect.objectContaining({ slug: 'react-js', proficiency: 'Advanced', isPublished: true }));
-    expect(collection.updateOne).toHaveBeenCalledWith({ _id: skillId }, { $set: expect.objectContaining({ proficiency: 'Advanced', isPublished: false }) });
+    expect(collection.insertOne).toHaveBeenCalledWith(expect.objectContaining({ slug: 'react-js', expertise: 90, startedAt: new Date('2025-08-01T00:00:00.000Z'), isPublished: true }));
+    expect(collection.updateOne).toHaveBeenCalledWith({ _id: skillId }, { $set: expect.objectContaining({ expertise: 90, startedAt: new Date('2025-08-01T00:00:00.000Z'), isPublished: false }) });
     expect(record).toHaveBeenCalledTimes(2);
   });
 
@@ -166,21 +203,29 @@ describe('ContentService skills', () => {
     expect(record).toHaveBeenCalledWith('deleted', 'skills', 'admin-id', skillId.toString());
   });
 
-  it('removes only the deleted project from synced associations', async () => {
+  it('removes a deleted project from associations without deleting any skill', async () => {
     const projectId = new Types.ObjectId().toString();
     const otherProjectId = new Types.ObjectId().toString();
-    const skill = { _id: new Types.ObjectId(), sourceProjectIds: [projectId, otherProjectId], excludedProjectIds: [projectId] };
+    const skill = { _id: new Types.ObjectId(), projects: [projectId, otherProjectId], sourceProjectIds: [projectId], sourceProjectId: projectId, excludedProjectIds: [projectId] };
     const collection = {
       find: vi.fn().mockReturnValue({ toArray: vi.fn().mockResolvedValue([skill]) }),
       updateOne: vi.fn().mockResolvedValue({ matchedCount: 1 }),
-      deleteMany: vi.fn().mockResolvedValue({ deletedCount: 0 }),
+      deleteMany: vi.fn(),
     };
     const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
     const service = new ContentService(connection, {} as ActivityService);
 
     await service.removeProjectSkills(projectId);
 
-    expect(collection.updateOne).toHaveBeenCalledWith({ _id: skill._id }, { $set: { sourceProjectIds: [otherProjectId], excludedProjectIds: [], updatedAt: expect.any(Date) } });
-    expect(collection.deleteMany).toHaveBeenCalledWith({ source: 'project', sourceProjectId: projectId });
+    expect(collection.find).toHaveBeenCalledWith({ $or: [
+      { projects: { $in: [projectId, new Types.ObjectId(projectId)] } },
+      { sourceProjectIds: { $in: [projectId, new Types.ObjectId(projectId)] } },
+      { sourceProjectId: { $in: [projectId, new Types.ObjectId(projectId)] } },
+      { excludedProjectIds: { $in: [projectId, new Types.ObjectId(projectId)] } },
+    ] });
+    expect(collection.updateOne).toHaveBeenCalledWith({ _id: skill._id }, { $set: {
+      projects: [otherProjectId], sourceProjectIds: [], sourceProjectId: null, excludedProjectIds: [], updatedAt: expect.any(Date),
+    } });
+    expect(collection.deleteMany).not.toHaveBeenCalled();
   });
 });
