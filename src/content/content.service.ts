@@ -251,7 +251,7 @@ export class ContentService {
 
   async listSkillCategories() {
     const categories = await this.skillCollection().distinct('category', { category: { $type: 'string', $ne: '' } });
-    return [...new Set(categories.filter((category): category is string => typeof category === 'string').map((category) => category.trim()).filter(Boolean))].sort((left, right) => left.localeCompare(right));
+    return [...new Set(['Language', ...categories.filter((category): category is string => typeof category === 'string').map((category) => category.trim()).filter(Boolean)])].sort((left, right) => left.localeCompare(right));
   }
 
   async get(type: string, id: string) { if (!isValidObjectId(id)) throw new NotFoundException('Content was not found'); const item = await this.collection(type).findOne({ _id: new Types.ObjectId(id) }); if (!item) throw new NotFoundException('Content was not found'); return type === 'skills' ? (await this.addSkillProjectSummaries([item], false))[0] : { ...item, id: item._id.toString(), _id: undefined }; }

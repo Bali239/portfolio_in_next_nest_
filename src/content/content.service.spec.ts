@@ -91,7 +91,7 @@ describe('ContentService skills', () => {
     const connection = { collection: vi.fn().mockReturnValue(collection) } as unknown as Connection;
     const service = new ContentService(connection, {} as ActivityService);
 
-    await expect(service.listSkillCategories()).resolves.toEqual(['Backend', 'Frontend']);
+    await expect(service.listSkillCategories()).resolves.toEqual(['Backend', 'Frontend', 'Language']);
   });
 
   it('publishes only explicitly published skills and only published related projects', async () => {
