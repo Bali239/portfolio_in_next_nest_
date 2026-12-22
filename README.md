@@ -133,3 +133,7 @@ Project cover and gallery images are stored as image URLs in MongoDB. Use a publ
 ## Skills migration
 
 Before enabling the new Skills experience, set `MONGO_URI` in `server/.env` and run `npm run migrate:skills` from `server/` to review the dry-run summary. After reviewing the affected record counts, apply the idempotent migration with `npm run migrate:skills -- --apply`. The migration preserves legacy numeric proficiency for manual review and does not publish project-derived skills.
+
+## Portfolio preview content
+
+Run `npm run seed:portfolio-preview` from `server/` to insert or refresh preview content for the About page and site settings. The command publishes applicable records immediately, refuses to run when `NODE_ENV=production`, and does not write to the `projects` or `skills` collections. Sample copy is labeled for replacement. Use a development database; no unrelated records are deleted or overwritten.
